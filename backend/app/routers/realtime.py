@@ -15,7 +15,8 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["realtime"])
 
 BYTES_PER_SECOND = stt.SAMPLE_RATE * 2  # 16 kHz mono 16-bit PCM
-PARTIAL_INTERVAL_SECONDS = 2.0
+LOCAL_PARTIAL_INTERVAL_SECONDS = 2.0
+GROQ_PARTIAL_INTERVAL_SECONDS = 4.0
 WINDOW_SECONDS = 10
 OVERLAP_SECONDS = 1
 OVERLAP_BYTES = 16000 * 2
@@ -207,14 +208,20 @@ async def websocket_transcribe(websocket: WebSocket):
                     )
                     continue
 
-                # In auto mode, wait for ~5s of audio before running detection once.
+                # In local auto mode, wait for ~5s of audio before running detection once.
+                is_groq = stt.get_provider() == "groq"
+                partial_interval = (
+                    GROQ_PARTIAL_INTERVAL_SECONDS
+                    if is_groq
+                    else LOCAL_PARTIAL_INTERVAL_SECONDS
+                )
                 min_bytes = (
                     AUTO_DETECT_BYTES
-                    if session_state["locked_language"] is None
+                    if (not is_groq and session_state["locked_language"] is None)
                     else MIN_PARTIAL_BYTES
                 )
                 if (
-                    now - last_partial_at >= PARTIAL_INTERVAL_SECONDS
+                    now - last_partial_at >= partial_interval
                     and len(audio_buffer) >= min_bytes
                     and (partial_task is None or partial_task.done())
                 ):
