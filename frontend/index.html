@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BolScribe — Real-Time Multilingual Speech to Text</title>
+  <title>Speech to Text — Live Multilingual Dashboard</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
-    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Sans+Kannada:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
   <link rel="stylesheet" href="/style.css" />
@@ -17,7 +17,7 @@
     <header class="topbar">
       <div>
         <h1>Speech to Text</h1>
-        <p class="subtitle">Live Hindi, English &amp; Hinglish transcription powered by faster-whisper</p>
+        <p class="subtitle">Live English, Hindi, Kannada &amp; Hinglish transcription powered by faster-whisper</p>
       </div>
       <span id="ws-status" class="status-pill status-connecting" aria-live="polite">
         Connecting…
@@ -33,7 +33,10 @@
       <!-- Recorder Card -->
       <section class="card recorder-card" aria-labelledby="recorder-heading">
         <div class="card-header">
-          <h2 id="recorder-heading">Live Recorder</h2>
+          <div class="header-title-group">
+            <h2 id="recorder-heading">Live Recorder</h2>
+            <span id="detected-lang" class="detected-pill hidden" aria-live="polite"></span>
+          </div>
           <span id="timer" class="timer" aria-label="Recording duration">00:00</span>
         </div>
 
@@ -51,9 +54,11 @@
           <div class="field-inline">
             <label for="rec-language">Language</label>
             <select id="rec-language" aria-label="Recognition language">
-              <option value="auto" selected>Auto (Hinglish)</option>
-              <option value="hi">Hindi (हिन्दी)</option>
-              <option value="en">English</option>
+              <option value="auto" selected>Auto</option>
+              <option value="en">English (en)</option>
+              <option value="hi">Hindi (hi)</option>
+              <option value="kn">Kannada (kn)</option>
+              <option value="hinglish">Hinglish (Hindi + English)</option>
             </select>
           </div>
         </div>
@@ -64,6 +69,9 @@
             <div class="meter-fill" id="meter-fill"></div>
           </div>
         </div>
+        <p id="mic-quiet-hint" class="quiet-hint hidden" role="status">
+          Mic too quiet — move closer to the mic or raise your input volume.
+        </p>
 
         <div class="transcript-box" aria-live="polite" aria-label="Live transcript">
           <div class="transcript-header">
@@ -72,7 +80,7 @@
           </div>
           <p id="transcript-output" class="transcript-text">
             <span id="confirmed-text" class="confirmed-text"></span><span id="partial-text" class="partial-text"></span>
-            <span id="transcript-placeholder" class="placeholder-text">Press "Start Recording" and speak in Hindi, English, or Hinglish…</span>
+            <span id="transcript-placeholder" class="placeholder-text">Press "Start Recording" and speak in English, Hindi, Kannada, or Hinglish…</span>
           </p>
         </div>
       </section>
@@ -89,7 +97,7 @@
               id="add-text"
               rows="4"
               maxlength="20000"
-              placeholder="Paste or type Hindi / English / Hinglish text…"
+              placeholder="Paste or type English / Hindi / Kannada / Hinglish text…"
               required
             ></textarea>
           </div>
@@ -98,9 +106,11 @@
             <div class="field">
               <label for="add-language">Language</label>
               <select id="add-language">
-                <option value="auto">auto</option>
-                <option value="hi">hi</option>
-                <option value="en">en</option>
+                <option value="auto">Auto</option>
+                <option value="en">English (en)</option>
+                <option value="hi">Hindi (hi)</option>
+                <option value="kn">Kannada (kn)</option>
+                <option value="hinglish">Hinglish (Hindi + English)</option>
               </select>
             </div>
             <div class="field">
@@ -136,9 +146,11 @@
             <label for="filter-language" class="sr-only">Filter by language</label>
             <select id="filter-language" aria-label="Filter history by language">
               <option value="">All languages</option>
-              <option value="auto">auto</option>
-              <option value="hi">hi</option>
-              <option value="en">en</option>
+              <option value="auto">Auto</option>
+              <option value="en">English (en)</option>
+              <option value="hi">Hindi (hi)</option>
+              <option value="kn">Kannada (kn)</option>
+              <option value="hinglish">Hinglish</option>
             </select>
           </div>
         </div>
@@ -191,9 +203,11 @@
         <div class="field">
           <label for="edit-language">Language</label>
           <select id="edit-language">
-            <option value="auto">auto</option>
-            <option value="hi">hi</option>
-            <option value="en">en</option>
+            <option value="auto">Auto</option>
+            <option value="en">English (en)</option>
+            <option value="hi">Hindi (hi)</option>
+            <option value="kn">Kannada (kn)</option>
+            <option value="hinglish">Hinglish (Hindi + English)</option>
           </select>
         </div>
         <div class="modal-actions">
