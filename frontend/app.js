@@ -2,6 +2,15 @@
   const TARGET_SAMPLE_RATE = 16000;
   const CHUNK_SAMPLES = 4000; // 250 ms at 16 kHz
   const PAGE_SIZE = 10;
+  const QUIET_RMS_THRESHOLD = 0.008;
+  const QUIET_HINT_MS = 3000;
+  const LANG_LABELS = {
+    auto: "Auto",
+    en: "English (en)",
+    hi: "Hindi (hi)",
+    kn: "Kannada (kn)",
+    hinglish: "Hinglish",
+  };
 
   const WORKLET_SOURCE = `
     class PcmCaptureProcessor extends AudioWorkletProcessor {
@@ -31,6 +40,7 @@
     pcmQueuedSamples: 0,
     timerInterval: null,
     startedAtMs: 0,
+    lowLevelSinceMs: null,
     confirmedText: "",
     partialText: "",
     page: 1,
@@ -51,8 +61,10 @@
   const recordBtnLabel = document.getElementById("record-btn-label");
   const recLanguageEl = document.getElementById("rec-language");
   const timerEl = document.getElementById("timer");
+  const detectedLangEl = document.getElementById("detected-lang");
   const meterTrack = document.getElementById("meter-track");
   const meterFill = document.getElementById("meter-fill");
+  const micQuietHint = document.getElementById("mic-quiet-hint");
 
   const confirmedEl = document.getElementById("confirmed-text");
   const partialEl = document.getElementById("partial-text");
@@ -228,7 +240,11 @@
         return;
       }
 
-      if (msg.type === "partial") {
+      if (msg.type === "language" && msg.code) {
+        const label = LANG_LABELS[msg.code] || msg.code;
+        detectedLangEl.textContent = `Locked: ${label}`;
+        detectedLangEl.classList.remove("hidden");
+      } else if (msg.type === "partial") {
         state.partialText = msg.text || "";
         renderTranscript();
       } else if (msg.type === "final") {
@@ -311,25 +327,33 @@
     });
   }
 
-  // Audio downsampling & PCM16 streaming
+  // Audio downsampling (low-pass filter + bin average) & PCM16 streaming
   function downsampleTo16k(floatSamples, inputRate) {
     if (inputRate === TARGET_SAMPLE_RATE) {
       return floatSamples;
     }
+    // Simple 3-tap anti-alias low-pass pass before bin averaging.
+    const filtered = new Float32Array(floatSamples.length);
+    for (let i = 0; i < floatSamples.length; i += 1) {
+      const prev = i > 0 ? floatSamples[i - 1] : floatSamples[i];
+      const next = i + 1 < floatSamples.length ? floatSamples[i + 1] : floatSamples[i];
+      filtered[i] = 0.25 * prev + 0.5 * floatSamples[i] + 0.25 * next;
+    }
+
     const ratio = inputRate / TARGET_SAMPLE_RATE;
-    const outLength = Math.floor(floatSamples.length / ratio);
+    const outLength = Math.floor(filtered.length / ratio);
     const out = new Float32Array(outLength);
 
     let offset = 0;
     for (let i = 0; i < outLength; i += 1) {
       const nextOffset = Math.min(
-        floatSamples.length,
+        filtered.length,
         Math.round((i + 1) * ratio)
       );
       let sum = 0;
       let count = 0;
       for (let j = offset; j < nextOffset; j += 1) {
-        sum += floatSamples[j];
+        sum += filtered[j];
         count += 1;
       }
       out[i] = count > 0 ? sum / count : 0;
@@ -356,6 +380,18 @@
     const pct = Math.min(100, Math.round(rms * 380));
     meterFill.style.width = `${pct}%`;
     meterTrack.setAttribute("aria-valuenow", String(pct));
+
+    const now = Date.now();
+    if (rms < QUIET_RMS_THRESHOLD) {
+      if (state.lowLevelSinceMs === null) {
+        state.lowLevelSinceMs = now;
+      } else if (now - state.lowLevelSinceMs >= QUIET_HINT_MS) {
+        micQuietHint.classList.remove("hidden");
+      }
+    } else {
+      state.lowLevelSinceMs = null;
+      micQuietHint.classList.add("hidden");
+    }
   }
 
   function flushPcmQueue(force = false) {
@@ -414,9 +450,10 @@
 
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
-          channelCount: 1,
           echoCancellation: true,
           noiseSuppression: true,
+          autoGainControl: true,
+          channelCount: 1,
         },
       });
 
@@ -472,6 +509,10 @@
       state.pcmQueue = [];
       state.pcmQueuedSamples = 0;
       state.partialText = "";
+      state.lowLevelSinceMs = null;
+      micQuietHint.classList.add("hidden");
+      detectedLangEl.classList.add("hidden");
+      detectedLangEl.textContent = "";
       state.isRecording = true;
 
       state.ws.send(
@@ -533,6 +574,8 @@
       URL.revokeObjectURL(state.workletUrl);
       state.workletUrl = null;
     }
+    state.lowLevelSinceMs = null;
+    micQuietHint.classList.add("hidden");
     meterFill.style.width = "0%";
     meterTrack.setAttribute("aria-valuenow", "0");
     recordBtn.classList.remove("recording");
