@@ -8,7 +8,7 @@ from starlette.websockets import WebSocketState
 
 from .. import crud, stt
 from ..database import SessionLocal
-from ..schemas import TranscriptionCreate
+from ..schemas import ALLOWED_LANGUAGES, TranscriptionCreate
 
 logger = logging.getLogger(__name__)
 
@@ -16,12 +16,15 @@ router = APIRouter(tags=["realtime"])
 
 BYTES_PER_SECOND = stt.SAMPLE_RATE * 2  # 16 kHz mono 16-bit PCM
 PARTIAL_INTERVAL_SECONDS = 2.0
-WINDOW_SECONDS = 8
+WINDOW_SECONDS = 10
+OVERLAP_SECONDS = 1
+OVERLAP_BYTES = 16000 * 2
+AUTO_DETECT_SECONDS = 5
 WINDOW_BYTES = WINDOW_SECONDS * BYTES_PER_SECOND
-MIN_PARTIAL_BYTES = int(0.5 * BYTES_PER_SECOND)
+MIN_PARTIAL_BYTES = int(1.0 * BYTES_PER_SECOND)
+AUTO_DETECT_BYTES = AUTO_DETECT_SECONDS * BYTES_PER_SECOND
 MAX_SESSION_SECONDS = 300
 MAX_BUFFER_BYTES = MAX_SESSION_SECONDS * BYTES_PER_SECOND
-VALID_LANGUAGES = {"auto", "hi", "en"}
 
 
 async def _send_json(websocket: WebSocket, payload: dict) -> None:
@@ -32,9 +35,12 @@ async def _send_json(websocket: WebSocket, payload: dict) -> None:
 def _save_transcription(text: str, language: str, duration_seconds: float):
     db = SessionLocal()
     try:
+        saved_lang = "hi" if language == "hinglish" else language
+        if saved_lang not in ALLOWED_LANGUAGES:
+            saved_lang = "auto"
         data = TranscriptionCreate(
             text=text,
-            language=language[:20],
+            language=saved_lang[:20],
             duration_seconds=round(duration_seconds, 2),
         )
         return crud.create_transcription(db, data)
@@ -43,13 +49,18 @@ def _save_transcription(text: str, language: str, duration_seconds: float):
 
 
 async def _run_partial(
-    websocket: WebSocket, pcm_window: bytes, language: str
+    websocket: WebSocket, pcm_window: bytes, session_state: dict
 ) -> None:
     loop = asyncio.get_running_loop()
+    effective_lang = session_state["locked_language"] or session_state["language"]
+
     try:
-        text, _ = await loop.run_in_executor(
-            None, stt.transcribe_pcm16, pcm_window, language
+        text, locked_code = await loop.run_in_executor(
+            None, stt.transcribe_partial_pcm16, pcm_window, effective_lang
         )
+        if locked_code and session_state["locked_language"] is None:
+            session_state["locked_language"] = locked_code
+            await _send_json(websocket, {"type": "language", "code": locked_code})
         if text:
             await _send_json(websocket, {"type": "partial", "text": text})
     except WebSocketDisconnect:
@@ -59,19 +70,28 @@ async def _run_partial(
 
 
 async def _finalize_session(
-    websocket: WebSocket, audio_bytes: bytes, language: str
+    websocket: WebSocket, audio_bytes: bytes, session_state: dict
 ) -> None:
     duration = round(len(audio_bytes) / BYTES_PER_SECOND, 2)
     loop = asyncio.get_running_loop()
+    effective_lang = session_state["locked_language"] or session_state["language"]
 
     try:
         text, detected_lang = await loop.run_in_executor(
-            None, stt.transcribe_pcm16, audio_bytes, language
+            None, stt.transcribe_final_pcm16, audio_bytes, effective_lang
         )
     except Exception:
         logger.exception("Final transcription failed")
         await _send_json(websocket, {"type": "error", "detail": "Transcription failed"})
         return
+
+    if (
+        session_state["language"] == "auto"
+        and session_state["locked_language"] is None
+        and detected_lang != "auto"
+    ):
+        session_state["locked_language"] = detected_lang
+        await _send_json(websocket, {"type": "language", "code": detected_lang})
 
     if not text:
         await _send_json(
@@ -112,7 +132,7 @@ async def websocket_transcribe(websocket: WebSocket):
     await websocket.accept()
 
     active = False
-    language = "auto"
+    session_state = {"language": "auto", "locked_language": None}
     audio_buffer = bytearray()
     started_at = 0.0
     last_partial_at = 0.0
@@ -142,7 +162,11 @@ async def websocket_transcribe(websocket: WebSocket):
                 msg_type = data.get("type")
                 if msg_type == "start":
                     raw_lang = str(data.get("language", "auto")).strip().lower()
-                    language = raw_lang if raw_lang in VALID_LANGUAGES else "auto"
+                    chosen = raw_lang if raw_lang in ALLOWED_LANGUAGES else "auto"
+                    session_state = {
+                        "language": chosen,
+                        "locked_language": None if chosen == "auto" else chosen,
+                    }
                     audio_buffer.clear()
                     started_at = time.monotonic()
                     last_partial_at = started_at
@@ -155,7 +179,7 @@ async def websocket_transcribe(websocket: WebSocket):
                     active = False
                     if partial_task and not partial_task.done():
                         await partial_task
-                    await _finalize_session(websocket, bytes(audio_buffer), language)
+                    await _finalize_session(websocket, bytes(audio_buffer), session_state)
                     audio_buffer.clear()
                     continue
 
@@ -175,7 +199,7 @@ async def websocket_transcribe(websocket: WebSocket):
                     active = False
                     if partial_task and not partial_task.done():
                         await partial_task
-                    await _finalize_session(websocket, bytes(audio_buffer), language)
+                    await _finalize_session(websocket, bytes(audio_buffer), session_state)
                     audio_buffer.clear()
                     await _send_json(
                         websocket,
@@ -183,15 +207,24 @@ async def websocket_transcribe(websocket: WebSocket):
                     )
                     continue
 
+                # In auto mode, wait for ~5s of audio before running detection once.
+                min_bytes = (
+                    AUTO_DETECT_BYTES
+                    if session_state["locked_language"] is None
+                    else MIN_PARTIAL_BYTES
+                )
                 if (
                     now - last_partial_at >= PARTIAL_INTERVAL_SECONDS
-                    and len(audio_buffer) >= MIN_PARTIAL_BYTES
+                    and len(audio_buffer) >= min_bytes
                     and (partial_task is None or partial_task.done())
                 ):
                     last_partial_at = now
-                    window = bytes(audio_buffer[-WINDOW_BYTES:])
+                    start_idx = max(0, len(audio_buffer) - WINDOW_BYTES)
+                    if start_idx > OVERLAP_BYTES:
+                        start_idx -= OVERLAP_BYTES
+                    window = bytes(audio_buffer[start_idx:])
                     partial_task = asyncio.create_task(
-                        _run_partial(websocket, window, language)
+                        _run_partial(websocket, window, session_state)
                     )
 
     except WebSocketDisconnect:
