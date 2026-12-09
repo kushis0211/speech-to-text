@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 import asyncio
 from contextlib import asynccontextmanager
 
@@ -30,8 +31,21 @@ app.add_middleware(
 
 app.include_router(transcriptions_router)
 app.include_router(realtime_router)
+=======
+from fastapi import FastAPI
+from .database import Base, engine
+from . import models  # noqa: F401  (registers the table)
+
+Base.metadata.create_all(bind=engine)
+
+app = FastAPI(title="Speech to Text")
+>>>>>>> fcf29003c71ad4ebd3d3bd21c0561a1f720c1c92
 
 
 @app.get("/health")
 def health():
+<<<<<<< HEAD
     return {"status": "ok"}
+=======
+    return {"status": "ok"}
+>>>>>>> fcf29003c71ad4ebd3d3bd21c0561a1f720c1c92

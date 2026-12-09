@@ -1,6 +1,12 @@
 venv/
+<<<<<<< HEAD
 .venv*/
 __pycache__/
 *.pyc
 .env
 *.db
+=======
+__pycache__/
+*.pyc
+.env
+>>>>>>> fcf29003c71ad4ebd3d3bd21c0561a1f720c1c92
