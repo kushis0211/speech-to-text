@@ -1,0 +1,14 @@
+.git
+.gitignore
+venv
+**/venv
+.venv*
+**/.venv*
+.env
+**/.env
+__pycache__
+**/__pycache__
+*.pyc
+**/*.pyc
+*.db
+**/*.db
