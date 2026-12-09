@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BolScribe — Real-Time Multilingual Speech to Text</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="page">
+    <header class="topbar">
+      <div>
+        <h1>Speech to Text</h1>
+        <p class="subtitle">Live Hindi, English &amp; Hinglish transcription powered by faster-whisper</p>
+      </div>
+      <span id="ws-status" class="status-pill status-connecting" aria-live="polite">
+        Connecting…
+      </span>
+    </header>
+
+    <div id="error-banner" class="alert-banner hidden" role="alert">
+      <span id="error-banner-text"></span>
+      <button type="button" id="error-banner-close" class="btn-icon" aria-label="Dismiss error">&times;</button>
+    </div>
+
+    <main class="grid">
+      <!-- Recorder Card -->
+      <section class="card recorder-card" aria-labelledby="recorder-heading">
+        <div class="card-header">
+          <h2 id="recorder-heading">Live Recorder</h2>
+          <span id="timer" class="timer" aria-label="Recording duration">00:00</span>
+        </div>
+
+        <div class="recorder-controls">
+          <button
+            type="button"
+            id="record-btn"
+            class="btn btn-primary btn-record"
+            aria-pressed="false"
+          >
+            <span class="record-dot" aria-hidden="true"></span>
+            <span id="record-btn-label">Start Recording</span>
+          </button>
+
+          <div class="field-inline">
+            <label for="rec-language">Language</label>
+            <select id="rec-language" aria-label="Recognition language">
+              <option value="auto" selected>Auto (Hinglish)</option>
+              <option value="hi">Hindi (हिन्दी)</option>
+              <option value="en">English</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="meter-row" aria-label="Microphone input level">
+          <span class="meter-label">Mic level</span>
+          <div class="meter-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="meter-track">
+            <div class="meter-fill" id="meter-fill"></div>
+          </div>
+        </div>
+
+        <div class="transcript-box" aria-live="polite" aria-label="Live transcript">
+          <div class="transcript-header">
+            <span>Transcript</span>
+            <button type="button" id="copy-live-btn" class="btn btn-ghost btn-sm" hidden>Copy</button>
+          </div>
+          <p id="transcript-output" class="transcript-text">
+            <span id="confirmed-text" class="confirmed-text"></span><span id="partial-text" class="partial-text"></span>
+            <span id="transcript-placeholder" class="placeholder-text">Press "Start Recording" and speak in Hindi, English, or Hinglish…</span>
+          </p>
+        </div>
+      </section>
+
+      <!-- Manual Add Card -->
+      <section class="card manual-card" aria-labelledby="manual-heading">
+        <div class="card-header">
+          <h2 id="manual-heading">Add Transcription</h2>
+        </div>
+        <form id="add-form" class="stack" novalidate>
+          <div class="field">
+            <label for="add-text">Text</label>
+            <textarea
+              id="add-text"
+              rows="4"
+              maxlength="20000"
+              placeholder="Paste or type Hindi / English / Hinglish text…"
+              required
+            ></textarea>
+          </div>
+
+          <div class="form-row">
+            <div class="field">
+              <label for="add-language">Language</label>
+              <select id="add-language">
+                <option value="auto">auto</option>
+                <option value="hi">hi</option>
+                <option value="en">en</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="add-duration">Duration (sec)</label>
+              <input id="add-duration" type="number" min="0" step="0.1" value="0" />
+            </div>
+          </div>
+
+          <button type="submit" id="add-submit-btn" class="btn btn-secondary">
+            Add Transcription
+          </button>
+        </form>
+      </section>
+    </main>
+
+    <!-- History Section -->
+    <section class="card history-card" aria-labelledby="history-heading">
+      <div class="history-toolbar">
+        <h2 id="history-heading">Transcription History</h2>
+
+        <div class="filters">
+          <div class="field-search">
+            <label for="search-input" class="sr-only">Search transcriptions</label>
+            <input
+              id="search-input"
+              type="search"
+              placeholder="Search transcripts…"
+              autocomplete="off"
+            />
+          </div>
+
+          <div class="field-filter">
+            <label for="filter-language" class="sr-only">Filter by language</label>
+            <select id="filter-language" aria-label="Filter history by language">
+              <option value="">All languages</option>
+              <option value="auto">auto</option>
+              <option value="hi">hi</option>
+              <option value="en">en</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div id="history-loading" class="state-box hidden" aria-live="polite">
+        Loading transcriptions…
+      </div>
+
+      <div id="history-empty" class="state-box hidden">
+        No transcriptions found. Record audio above or add one manually.
+      </div>
+
+      <div id="history-table-wrap" class="table-wrap">
+        <table class="history-table">
+          <thead>
+            <tr>
+              <th>Transcript</th>
+              <th>Language</th>
+              <th>Duration</th>
+              <th>Created</th>
+              <th class="col-actions">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="history-tbody"></tbody>
+        </table>
+      </div>
+
+      <div id="pagination" class="pagination hidden">
+        <button type="button" id="prev-page-btn" class="btn btn-ghost btn-sm">Previous</button>
+        <span id="page-info" class="page-info"></span>
+        <button type="button" id="next-page-btn" class="btn btn-ghost btn-sm">Next</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- Edit Modal -->
+  <div id="edit-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="edit-modal-title">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="edit-modal-title">Edit Transcription</h3>
+        <button type="button" id="edit-close-btn" class="btn-icon" aria-label="Close edit modal">&times;</button>
+      </div>
+      <form id="edit-form" class="stack">
+        <input type="hidden" id="edit-id" />
+        <div class="field">
+          <label for="edit-text">Text</label>
+          <textarea id="edit-text" rows="5" maxlength="20000" required></textarea>
+        </div>
+        <div class="field">
+          <label for="edit-language">Language</label>
+          <select id="edit-language">
+            <option value="auto">auto</option>
+            <option value="hi">hi</option>
+            <option value="en">en</option>
+          </select>
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="edit-cancel-btn" class="btn btn-ghost">Cancel</button>
+          <button type="submit" id="edit-save-btn" class="btn btn-primary">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Delete Confirmation Modal -->
+  <div id="delete-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="delete-modal-title">
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <h3 id="delete-modal-title">Delete Transcription</h3>
+        <button type="button" id="delete-close-btn" class="btn-icon" aria-label="Close delete dialog">&times;</button>
+      </div>
+      <p class="modal-body-text">Are you sure you want to delete this transcription? This action cannot be undone.</p>
+      <div class="modal-actions">
+        <button type="button" id="delete-cancel-btn" class="btn btn-ghost">Cancel</button>
+        <button type="button" id="delete-confirm-btn" class="btn btn-danger">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
