@@ -6,6 +6,9 @@ from sqlalchemy.orm import sessionmaker, declarative_base
 load_dotenv(override=True)
 
 DATABASE_URL = os.getenv("DATABASE_URL")
+if not DATABASE_URL:
+    raise RuntimeError("DATABASE_URL is not set")
+
 # Neon/Heroku-style URLs start with postgres:// or postgresql://.
 # Pin them to the psycopg2 driver we installed.
 if DATABASE_URL.startswith("postgres://"):
